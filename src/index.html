@@ -1,0 +1,1148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>DocQuick - Đọc, Tạo & Copy File DOCX / TXT</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./vendor/mammoth.browser.min.js"></script>
+    <script src="./vendor/docx.js"></script>
+    <script src="./vendor/lucide.min.js"></script>
+
+    <style>
+        body {
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f8fafc;
+            font-size: 11px;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+            -webkit-tap-highlight-color: transparent;
+        }
+        header {
+            padding-top: env(safe-area-inset-top, 0px);
+        }
+        #editor-modal {
+            padding-top: calc(0.625rem + env(safe-area-inset-top, 0px));
+            padding-bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
+        }
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .drag-active {
+            border-color: #2563eb !important;
+            background-color: #eff6ff !important;
+        }
+        .drag-handle {
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+        }
+        .file-row {
+            transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1);
+            will-change: transform;
+        }
+        .file-row.is-placeholder {
+            opacity: 0.28;
+        }
+        .file-row.is-placeholder > div,
+        .file-row.is-placeholder > button {
+            border-style: dashed !important;
+            border-color: #3b82f6 !important;
+            background-color: #eff6ff !important;
+        }
+        .drag-floating-clone {
+            position: fixed;
+            z-index: 9999;
+            pointer-events: none;
+            box-shadow: 0 14px 28px -6px rgba(15, 23, 42, 0.22), 0 4px 10px -2px rgba(37, 99, 235, 0.16);
+            border-radius: 0.75rem;
+            opacity: 0.96;
+            transform: scale(1.015);
+            will-change: top;
+        }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-1.5 pointer-events-none"></div>
+
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+        <div class="max-w-5xl mx-auto px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-sm shadow-blue-500/20">
+                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-xs text-slate-900 leading-tight">DocQuick</h1>
+                    <p class="text-[9px] text-slate-500 leading-tight">Đọc, Tạo & Copy nhanh .DOCX / .TXT</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <label for="file-upload" class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[11px] transition active:scale-95">
+                    <i data-lucide="upload" class="w-3.5 h-3.5 text-slate-600"></i>
+                    <span>Mở File</span>
+                    <input id="file-upload" type="file" accept=".docx,.txt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="hidden">
+                </label>
+
+                <button onclick="openEditorModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] shadow-xs shadow-blue-600/20 transition active:scale-95">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <span>Tạo File Mới</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 py-3.5 flex flex-col gap-3.5">
+
+        <div id="drop-zone" class="border border-dashed border-slate-300 rounded-xl bg-white py-2.5 px-3.5 text-center transition-all cursor-pointer hover:border-blue-400 hover:bg-slate-50/70" onclick="document.getElementById('file-upload').click()">
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-2 text-slate-600">
+                <div class="w-7 h-7 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="folder-up" class="w-3.5 h-3.5"></i>
+                </div>
+                <div class="text-[11px] sm:text-left">
+                    <p class="font-semibold text-slate-800 leading-tight">Chạm để chọn file <span class="text-blue-600">.docx</span> hoặc <span class="text-emerald-600">.txt</span></p>
+                    <p class="text-[9px] text-slate-500 mt-0.5 leading-tight">Hỗ trợ chọn nhiều file cùng lúc. Nội dung được trích xuất tự động để copy ngay.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+            <div class="relative flex-1">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="search-input" placeholder="Tìm theo tên file hoặc nội dung bên trong..." class="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
+            </div>
+
+            <div class="flex items-center justify-between sm:justify-end gap-1.5">
+                <div class="inline-flex bg-slate-200/70 p-0.5 rounded-lg text-[10px] font-semibold">
+                    <button onclick="setFilter('all')" id="filter-all" class="filter-btn px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-xs transition">Tất cả</button>
+                    <button onclick="setFilter('docx')" id="filter-docx" class="filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">.DOCX</button>
+                    <button onclick="setFilter('txt')" id="filter-txt" class="filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">.TXT</button>
+                </div>
+
+                <button onclick="confirmClearAll()" id="btn-clear-all" title="Xóa tất cả file" class="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition" aria-label="Xóa tất cả">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between text-[10px] font-medium text-slate-500 px-0.5">
+                <span id="file-count-label">Đang hiển thị 0 file</span>
+                <span id="list-hint-label">Giữ nút ⋮⋮ kéo lên/xuống • Bấm thẻ để sửa</span>
+            </div>
+
+            <div id="file-list" class="flex flex-col gap-1.5 relative"></div>
+
+            <div id="empty-state" class="hidden bg-white border border-slate-200 rounded-xl p-6 text-center">
+                <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2">
+                    <i data-lucide="file-question" class="w-5 h-5"></i>
+                </div>
+                <h3 class="font-semibold text-slate-800 text-[11px]">Chưa có file nào</h3>
+                <p class="text-[10px] text-slate-500 mt-1 max-w-md mx-auto">Hãy mở file .docx / .txt từ điện thoại của bạn hoặc bấm "Tạo File Mới" để bắt đầu soạn thảo.</p>
+            </div>
+        </div>
+
+    </main>
+
+    <div id="editor-modal" class="fixed inset-0 z-40 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+        <div class="bg-white w-full max-w-3xl rounded-xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/70">
+                <div class="flex items-center gap-2">
+                    <div id="modal-icon-badge" class="w-7 h-7 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">
+                        <i data-lucide="file-edit" class="w-3.5 h-3.5"></i>
+                    </div>
+                    <div>
+                        <h2 id="modal-title" class="font-bold text-slate-900 text-xs">Tạo File Mới</h2>
+                        <p id="modal-subtitle" class="text-[9px] text-slate-500">Soạn nội dung, lưu vào danh sách hoặc xuất ra máy</p>
+                    </div>
+                </div>
+                <button onclick="closeEditorModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="p-3.5 sm:p-4 flex-1 overflow-y-auto flex flex-col gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div class="sm:col-span-2">
+                        <label class="block text-[10px] font-semibold text-slate-600 mb-1">Tên File</label>
+                        <input type="text" id="modal-filename" placeholder="Ví dụ: Ghi chú cuộc họp" class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-[11px] font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-semibold text-slate-600 mb-1">Định dạng File</label>
+                        <div class="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                            <button type="button" id="type-btn-docx" onclick="selectModalFileType('docx')" class="py-1 rounded-md text-[10px] font-bold transition bg-blue-600 text-white shadow-xs">.DOCX</button>
+                            <button type="button" id="type-btn-txt" onclick="selectModalFileType('txt')" class="py-1 rounded-md text-[10px] font-bold transition text-slate-600 hover:text-slate-900">.TXT</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200/80">
+                    <div class="flex items-center gap-3">
+                        <span>Số từ: <strong id="word-count" class="text-slate-800">0</strong></span>
+                        <span>Số ký tự: <strong id="char-count" class="text-slate-800">0</strong></span>
+                    </div>
+                    <button type="button" onclick="copyModalContent()" class="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 font-semibold py-0.5 px-1.5 rounded-md hover:bg-blue-50 transition">
+                        <i data-lucide="copy" class="w-3 h-3"></i>
+                        <span>Copy nội dung này</span>
+                    </button>
+                </div>
+
+                <div class="flex-1 flex flex-col min-h-[220px]">
+                    <textarea id="modal-content" placeholder="Nhập hoặc dán nội dung văn bản của bạn tại đây..." class="w-full flex-1 min-h-[220px] p-3 bg-white border border-slate-300 rounded-lg text-[11px] leading-relaxed text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"></textarea>
+                </div>
+            </div>
+
+            <div class="px-4 py-2.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+                <button type="button" onclick="downloadCurrentModalFile()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] shadow-xs transition active:scale-95">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span id="btn-download-label">Tải xuống (.DOCX)</span>
+                </button>
+
+                <div class="flex items-center gap-1.5 ml-auto">
+                    <button type="button" onclick="closeEditorModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium text-[11px] transition">
+                        Đóng
+                    </button>
+                    <button type="button" onclick="saveModalFile()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] shadow-xs transition active:scale-95">
+                        <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                        <span>Lưu vào danh sách</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-xs rounded-xl p-4 shadow-xl border border-slate-200">
+            <div class="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center mb-2">
+                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            </div>
+            <h3 id="confirm-title" class="font-bold text-slate-900 text-xs">Xác nhận xóa</h3>
+            <p id="confirm-desc" class="text-[10px] text-slate-600 mt-1">Bạn có chắc chắn muốn xóa không?</p>
+            <div class="flex items-center justify-end gap-1.5 mt-4">
+                <button onclick="closeConfirmModal()" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 text-[11px] font-medium hover:bg-slate-100 transition">Hủy</button>
+                <button id="confirm-action-btn" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold transition">Xóa ngay</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'docquick_files_v1';
+
+        const SAMPLE_FILES = [
+            {
+                id: 'sample-docx-1',
+                name: 'Ke_hoach_du_an_2026',
+                type: 'docx',
+                content: 'KẾ HOẠCH TRIỂN KHAI DỰ ÁN QUÝ I\n\n1. Mục tiêu chính:\n- Hoàn thiện giao diện người dùng tối giản, dễ thao tác trên cả máy tính và điện thoại.\n- Tối ưu hóa tốc độ xử lý văn bản và xuất file chuẩn định dạng.\n\n2. Phân công công việc:\n- Nhóm Thiết kế: Chốt wireframe và bảng màu.\n- Nhóm Phát triển: Tích hợp bộ đọc DOCX và xuất file tự động.\n\nGhi chú: Bấm vào nút Copy All bên phải để sao chép toàn bộ nội dung này chỉ với 1 lần chạm!',
+                updatedAt: Date.now() - 3600000
+            },
+            {
+                id: 'sample-txt-1',
+                name: 'Ghi_chu_prompt_AI',
+                type: 'txt',
+                content: 'Danh sách câu lệnh mẫu hữu ích:\n1. Tóm tắt văn bản dài thành 5 gạch đầu dòng súc tích.\n2. Dịch tài liệu sang tiếng Anh chuyên ngành thương mại.\n3. Kiểm tra lỗi chính tả và đề xuất cách diễn đạt tự nhiên hơn.\n\nMẹo: Bạn có thể mở hàng loạt file .txt hoặc .docx vào app này để lấy nhanh nội dung.',
+                updatedAt: Date.now()
+            }
+        ];
+
+        let files = [];
+        let currentFilter = 'all';
+        let searchQuery = '';
+        let editingFileId = null;
+        let modalFileType = 'docx';
+
+        let dragState = null;
+        let suppressClickUntil = 0;
+        let isSharingNativeFile = false;
+
+        function isNativeCapacitor() {
+            return !!(window.Capacitor && (
+                (typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+                window.Capacitor.Plugins?.Filesystem
+            ));
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadFilesFromStorage();
+            setupEventListeners();
+            setupAndroidCapacitor();
+            renderFileList();
+            if (window.lucide) lucide.createIcons();
+        });
+
+        function setupAndroidCapacitor() {
+            if (!isNativeCapacitor()) return;
+
+            const fileInput = document.getElementById('file-upload');
+            if (fileInput) {
+                fileInput.setAttribute('accept', '*/*');
+            }
+
+            const CapApp = window.Capacitor?.Plugins?.App;
+            if (CapApp && typeof CapApp.addListener === 'function') {
+                CapApp.addListener('backButton', () => {
+                    const confirmModal = document.getElementById('confirm-modal');
+                    const editorModal = document.getElementById('editor-modal');
+                    if (confirmModal && !confirmModal.classList.contains('hidden')) {
+                        closeConfirmModal();
+                    } else if (editorModal && !editorModal.classList.contains('hidden')) {
+                        closeEditorModal();
+                    } else if (typeof CapApp.exitApp === 'function') {
+                        CapApp.exitApp();
+                    }
+                });
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                if (dragState) {
+                    finishReorderDrag(true);
+                } else {
+                    saveFilesToStorage();
+                }
+            }
+        });
+        window.addEventListener('pagehide', () => {
+            if (dragState) {
+                finishReorderDrag(true);
+            } else {
+                saveFilesToStorage();
+            }
+        });
+
+        function loadFilesFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    files = JSON.parse(raw);
+                } else {
+                    files = [...SAMPLE_FILES];
+                    saveFilesToStorage();
+                }
+            } catch (e) {
+                console.error('Lỗi đọc localStorage:', e);
+                files = [...SAMPLE_FILES];
+            }
+        }
+
+        function saveFilesToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(files));
+            } catch (e) {
+                showToast('Không thể lưu bộ nhớ (dung lượng đầy)', 'error');
+            }
+        }
+
+        function setupEventListeners() {
+            const fileInput = document.getElementById('file-upload');
+            const dropZone = document.getElementById('drop-zone');
+            const searchInput = document.getElementById('search-input');
+            const modalContent = document.getElementById('modal-content');
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    handleUploadedFiles(e.target.files);
+                    fileInput.value = '';
+                }
+            });
+
+            ['dragenter', 'dragover'].forEach(evtName => {
+                dropZone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.add('drag-active');
+                });
+            });
+
+            ['dragleave', 'drop'].forEach(evtName => {
+                dropZone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.remove('drag-active');
+                });
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                const droppedFiles = e.dataTransfer.files;
+                if (droppedFiles.length > 0) {
+                    handleUploadedFiles(droppedFiles);
+                }
+            });
+
+            searchInput.addEventListener('input', (e) => {
+                searchQuery = e.target.value.toLowerCase().trim();
+                renderFileList();
+            });
+
+            modalContent.addEventListener('input', updateTextStats);
+        }
+
+        async function handleUploadedFiles(fileList) {
+            let successCount = 0;
+
+            for (const file of fileList) {
+                const fileName = file.name;
+                const ext = fileName.split('.').pop().toLowerCase();
+                const baseName = fileName.replace(/\.[^/.]+$/, "");
+
+                if (ext === 'txt') {
+                    try {
+                        const text = await readTxtFile(file);
+                        files.unshift({
+                            id: 'file-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
+                            name: baseName,
+                            type: 'txt',
+                            content: text,
+                            updatedAt: Date.now()
+                        });
+                        successCount++;
+                    } catch (err) {
+                        showToast(`Lỗi đọc file ${fileName}`, 'error');
+                    }
+                } else if (ext === 'docx') {
+                    try {
+                        const text = await readDocxFile(file);
+                        files.unshift({
+                            id: 'file-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
+                            name: baseName,
+                            type: 'docx',
+                            content: text,
+                            updatedAt: Date.now()
+                        });
+                        successCount++;
+                    } catch (err) {
+                        console.error(err);
+                        showToast(`Không thể đọc file Word ${fileName}`, 'error');
+                    }
+                } else {
+                    showToast(`Bỏ qua "${fileName}" (Chỉ hỗ trợ .docx và .txt)`, 'warning');
+                }
+            }
+
+            if (successCount > 0) {
+                saveFilesToStorage();
+                renderFileList();
+                showToast(`Đã mở thành công ${successCount} file!`, 'success');
+            }
+        }
+
+        function readTxtFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target.result || '');
+                reader.onerror = (e) => reject(e);
+                reader.readAsText(file, 'UTF-8');
+            });
+        }
+
+        function readDocxFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = async (e) => {
+                    try {
+                        const arrayBuffer = e.target.result;
+                        const result = await mammoth.extractRawText({ arrayBuffer: arrayBuffer });
+                        resolve(result.value || '');
+                    } catch (err) {
+                        reject(err);
+                    }
+                };
+                reader.onerror = (e) => reject(e);
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        function setFilter(type) {
+            currentFilter = type;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.classList.remove('bg-white', 'text-slate-900', 'shadow-xs');
+                btn.classList.add('text-slate-600');
+            });
+            const activeBtn = document.getElementById(`filter-${type}`);
+            activeBtn.classList.add('bg-white', 'text-slate-900', 'shadow-xs');
+            activeBtn.classList.remove('text-slate-600');
+            renderFileList();
+        }
+
+        function isReorderEnabled() {
+            return currentFilter === 'all' && searchQuery === '' && files.length > 1;
+        }
+
+        function renderFileList() {
+            const container = document.getElementById('file-list');
+            const emptyState = document.getElementById('empty-state');
+            const countLabel = document.getElementById('file-count-label');
+            const hintLabel = document.getElementById('list-hint-label');
+
+            const filtered = files.filter(f => {
+                const matchesType = currentFilter === 'all' || f.type === currentFilter;
+                const matchesSearch = !searchQuery ||
+                    f.name.toLowerCase().includes(searchQuery) ||
+                    f.content.toLowerCase().includes(searchQuery);
+                return matchesType && matchesSearch;
+            });
+
+            const canReorder = isReorderEnabled();
+            countLabel.textContent = `Đang hiển thị ${filtered.length} file`;
+            if (hintLabel) {
+                hintLabel.textContent = canReorder
+                    ? 'Chạm giữ ⋮⋮ kéo lên/xuống • Bấm thẻ để sửa'
+                    : 'Bấm thẻ trái để xem/sửa • Bấm phải để Copy';
+            }
+
+            if (filtered.length === 0) {
+                container.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            container.innerHTML = filtered.map(file => {
+                const isDocx = file.type === 'docx';
+                const badgeBg = isDocx ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-emerald-50 text-emerald-600 border-emerald-200';
+                const tagBg = isDocx ? 'bg-blue-600 text-white' : 'bg-emerald-600 text-white';
+                const previewText = file.content.trim()
+                    ? escapeHtml(file.content.trim().replace(/\s+/g, ' '))
+                    : '<span class="italic text-slate-400">(File trống chưa có nội dung)</span>';
+                const charCount = file.content.length;
+                const sizeText = formatBytes(new Blob([file.content]).size);
+
+                const dragHandleHtml = canReorder ? `
+                    <div class="drag-handle flex items-center justify-center self-stretch -my-1.5 -ml-2.5 pl-2 pr-1.5 text-slate-400 hover:text-blue-600 active:text-blue-600 cursor-grab active:cursor-grabbing shrink-0" title="Nhấn giữ và kéo lên/xuống để đổi vị trí">
+                        <i data-lucide="grip-vertical" class="w-4 h-4 pointer-events-none"></i>
+                    </div>
+                ` : '';
+
+                return `
+                <div data-file-id="${file.id}" class="file-row flex items-stretch gap-1.5 group">
+                    <div onclick="handleCardClick('${file.id}')" class="flex-1 min-w-0 bg-white border border-slate-200/90 hover:border-blue-400 rounded-xl py-1.5 px-2.5 shadow-xs hover:shadow-sm transition-all cursor-pointer flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            ${dragHandleHtml}
+
+                            <div class="w-8 h-8 rounded-lg border ${badgeBg} flex flex-col items-center justify-center shrink-0">
+                                <i data-lucide="${isDocx ? 'file-text' : 'file-code'}" class="w-3.5 h-3.5"></i>
+                                <span class="text-[8px] font-extrabold uppercase tracking-tighter leading-none mt-0.5">${file.type}</span>
+                            </div>
+
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1.5">
+                                    <h3 class="font-bold text-slate-900 text-[11px] truncate leading-tight group-hover:text-blue-600 transition">
+                                        ${escapeHtml(file.name)}.${file.type}
+                                    </h3>
+                                    <span class="hidden sm:inline-block text-[8px] font-bold uppercase px-1 py-0.2 rounded ${tagBg} shrink-0 leading-tight">
+                                        ${file.type}
+                                    </span>
+                                </div>
+                                <p class="text-[10px] text-slate-500 truncate mt-0.5 leading-tight">
+                                    ${previewText}
+                                </p>
+                                <div class="flex items-center gap-2 mt-0.5 text-[9px] text-slate-400 leading-none">
+                                    <span>${charCount.toLocaleString('vi-VN')} ký tự</span>
+                                    <span>•</span>
+                                    <span>${sizeText}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-0.5 shrink-0" onclick="event.stopPropagation()">
+                            <button onclick="downloadFileById('${file.id}')" title="Tải / Chia sẻ file" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition">
+                                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button onclick="confirmDeleteFile('${file.id}')" title="Xóa file" class="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <button id="copy-btn-${file.id}" onclick="copyFileContent('${file.id}')" class="w-14 sm:w-16 shrink-0 rounded-xl bg-white hover:bg-blue-600 text-slate-700 hover:text-white border border-slate-200 hover:border-blue-600 shadow-xs hover:shadow-sm transition-all flex flex-col items-center justify-center gap-0.5 p-1 cursor-pointer active:scale-95 select-none" title="Sao chép toàn bộ nội dung file này">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                        <span class="text-[9px] font-bold leading-none text-center">Copy All</span>
+                    </button>
+                </div>
+                `;
+            }).join('');
+
+            if (window.lucide) lucide.createIcons();
+            bindDragHandles();
+        }
+
+        function handleCardClick(fileId) {
+            if (Date.now() < suppressClickUntil || dragState) return;
+            openEditorModal(fileId);
+        }
+
+        function bindDragHandles() {
+            const handles = document.querySelectorAll('#file-list .drag-handle');
+            handles.forEach(handle => {
+                handle.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                });
+                handle.addEventListener('pointerdown', onDragHandlePointerDown);
+            });
+        }
+
+        function onDragHandlePointerDown(e) {
+            if (!isReorderEnabled()) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            const row = e.currentTarget.closest('.file-row');
+            if (!row) return;
+
+            const container = document.getElementById('file-list');
+            const rows = Array.from(container.querySelectorAll('.file-row'));
+            const startIndex = rows.indexOf(row);
+            if (startIndex === -1) return;
+
+            const rect = row.getBoundingClientRect();
+            const gap = 6;
+
+            const clone = row.cloneNode(true);
+            clone.classList.remove('file-row');
+            clone.classList.add('drag-floating-clone');
+            clone.style.left = rect.left + 'px';
+            clone.style.top = rect.top + 'px';
+            clone.style.width = rect.width + 'px';
+            clone.style.height = rect.height + 'px';
+            document.body.appendChild(clone);
+
+            row.classList.add('is-placeholder');
+
+            if (navigator.vibrate) {
+                try { navigator.vibrate(12); } catch (_) {}
+            }
+
+            dragState = {
+                pointerId: e.pointerId,
+                startIndex,
+                targetIndex: startIndex,
+                row,
+                rows,
+                clone,
+                offsetY: e.clientY - rect.top,
+                lastClientY: e.clientY,
+                slotHeight: rect.height + gap,
+                autoScrollRaf: null
+            };
+
+            try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+            } catch (_) {}
+
+            window.addEventListener('pointermove', onDragPointerMove, { passive: false });
+            window.addEventListener('pointerup', onDragPointerUp);
+            window.addEventListener('pointercancel', onDragPointerUp);
+
+            startAutoScrollLoop();
+        }
+
+        function onDragPointerMove(e) {
+            if (!dragState || e.pointerId !== dragState.pointerId) return;
+            e.preventDefault();
+
+            dragState.lastClientY = e.clientY;
+            updateDragLayout();
+        }
+
+        function updateDragLayout() {
+            if (!dragState) return;
+            const { rows, startIndex, clone, offsetY, lastClientY, slotHeight } = dragState;
+
+            const newTop = lastClientY - offsetY;
+            clone.style.top = newTop + 'px';
+
+            const cloneCenterY = newTop + clone.offsetHeight / 2;
+
+            let newTargetIndex = 0;
+            for (let i = 0; i < rows.length; i++) {
+                const r = rows[i].getBoundingClientRect();
+                const currentTransformY = getTranslateY(rows[i]);
+                const originalCenterY = (r.top - currentTransformY) + r.height / 2;
+                if (cloneCenterY > originalCenterY) {
+                    newTargetIndex = i;
+                }
+            }
+
+            dragState.targetIndex = newTargetIndex;
+
+            for (let i = 0; i < rows.length; i++) {
+                if (i === startIndex) continue;
+                let shift = 0;
+                if (startIndex < newTargetIndex && i > startIndex && i <= newTargetIndex) {
+                    shift = -slotHeight;
+                } else if (startIndex > newTargetIndex && i >= newTargetIndex && i < startIndex) {
+                    shift = slotHeight;
+                }
+                rows[i].style.transform = shift !== 0 ? `translate3d(0, ${shift}px, 0)` : '';
+            }
+        }
+
+        function getTranslateY(el) {
+            const tr = el.style.transform;
+            if (!tr) return 0;
+            const match = tr.match(/translate3d\(\s*[^,]+,\s*([^p]+)px/);
+            return match ? parseFloat(match[1]) : 0;
+        }
+
+        function startAutoScrollLoop() {
+            function step() {
+                if (!dragState) return;
+                const y = dragState.lastClientY;
+                const vh = window.innerHeight;
+                const edgeZone = 75;
+                let scrollDelta = 0;
+
+                if (y < edgeZone) {
+                    scrollDelta = -Math.ceil(((edgeZone - y) / edgeZone) * 10);
+                } else if (y > vh - edgeZone) {
+                    scrollDelta = Math.ceil(((y - (vh - edgeZone)) / edgeZone) * 10);
+                }
+
+                if (scrollDelta !== 0) {
+                    window.scrollBy(0, scrollDelta);
+                    updateDragLayout();
+                }
+
+                dragState.autoScrollRaf = requestAnimationFrame(step);
+            }
+            dragState.autoScrollRaf = requestAnimationFrame(step);
+        }
+
+        function onDragPointerUp(e) {
+            if (!dragState || e.pointerId !== dragState.pointerId) return;
+            finishReorderDrag(false);
+        }
+
+        function finishReorderDrag(silent) {
+            if (!dragState) return;
+
+            const { startIndex, targetIndex, rows, clone, autoScrollRaf } = dragState;
+
+            if (autoScrollRaf) {
+                cancelAnimationFrame(autoScrollRaf);
+            }
+
+            window.removeEventListener('pointermove', onDragPointerMove);
+            window.removeEventListener('pointerup', onDragPointerUp);
+            window.removeEventListener('pointercancel', onDragPointerUp);
+
+            if (clone && clone.parentNode) {
+                clone.parentNode.removeChild(clone);
+            }
+
+            rows.forEach(r => {
+                r.classList.remove('is-placeholder');
+                r.style.transform = '';
+            });
+
+            dragState = null;
+            suppressClickUntil = Date.now() + 260;
+
+            if (startIndex !== targetIndex && startIndex >= 0 && targetIndex >= 0 && startIndex < files.length && targetIndex < files.length) {
+                const [movedItem] = files.splice(startIndex, 1);
+                files.splice(targetIndex, 0, movedItem);
+                saveFilesToStorage();
+                renderFileList();
+                if (!silent) {
+                    showToast('Đã lưu vị trí mới', 'success');
+                }
+            }
+        }
+
+        function copyFileContent(id) {
+            if (Date.now() < suppressClickUntil || dragState) return;
+            const file = files.find(f => f.id === id);
+            if (!file) return;
+
+            copyToClipboardFallback(file.content);
+
+            const btn = document.getElementById(`copy-btn-${id}`);
+            if (btn) {
+                const originalHtml = btn.innerHTML;
+                btn.classList.remove('bg-white', 'text-slate-700', 'border-slate-200', 'hover:bg-blue-600', 'hover:border-blue-600');
+                btn.classList.add('bg-emerald-600', 'text-white', 'border-emerald-600');
+                btn.innerHTML = `
+                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                    <span class="text-[9px] font-bold leading-none text-center">Đã Copy!</span>
+                `;
+                if (window.lucide) lucide.createIcons();
+
+                setTimeout(() => {
+                    btn.classList.remove('bg-emerald-600', 'text-white', 'border-emerald-600');
+                    btn.classList.add('bg-white', 'text-slate-700', 'border-slate-200', 'hover:bg-blue-600', 'hover:border-blue-600');
+                    btn.innerHTML = originalHtml;
+                    if (window.lucide) lucide.createIcons();
+                }, 1600);
+            }
+
+            showToast(`Đã copy toàn bộ nội dung "${file.name}.${file.type}"`, 'success');
+        }
+
+        function copyToClipboardFallback(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.setAttribute('readonly', '');
+            textarea.style.position = 'fixed';
+            textarea.style.left = '-9999px';
+            textarea.style.top = '0';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            textarea.setSelectionRange(0, textarea.value.length);
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (err) {
+                copied = false;
+            }
+            document.body.removeChild(textarea);
+
+            if (!copied && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(text).catch((err) => console.error('Lỗi copy:', err));
+            }
+        }
+
+        function openEditorModal(fileId = null) {
+            const modal = document.getElementById('editor-modal');
+            const titleEl = document.getElementById('modal-title');
+            const subtitleEl = document.getElementById('modal-subtitle');
+            const nameInput = document.getElementById('modal-filename');
+            const contentInput = document.getElementById('modal-content');
+
+            editingFileId = fileId;
+
+            if (fileId) {
+                const file = files.find(f => f.id === fileId);
+                if (!file) return;
+                titleEl.textContent = 'Xem & Chỉnh Sửa File';
+                subtitleEl.textContent = 'Chỉnh sửa trực tiếp nội dung, lưu lại hoặc xuất file';
+                nameInput.value = file.name;
+                contentInput.value = file.content;
+                selectModalFileType(file.type);
+            } else {
+                titleEl.textContent = 'Tạo File Mới';
+                subtitleEl.textContent = 'Soạn nội dung mới cho file .DOCX hoặc .TXT';
+                nameInput.value = '';
+                contentInput.value = '';
+                selectModalFileType('docx');
+            }
+
+            updateTextStats();
+            modal.classList.remove('hidden');
+            if (!isNativeCapacitor()) {
+                setTimeout(() => nameInput.focus(), 50);
+            }
+        }
+
+        function closeEditorModal() {
+            document.getElementById('editor-modal').classList.add('hidden');
+            editingFileId = null;
+        }
+
+        function selectModalFileType(type) {
+            modalFileType = type;
+            const btnDocx = document.getElementById('type-btn-docx');
+            const btnTxt = document.getElementById('type-btn-txt');
+            const dlLabel = document.getElementById('btn-download-label');
+
+            if (type === 'docx') {
+                btnDocx.className = 'py-1 rounded-md text-[10px] font-bold transition bg-blue-600 text-white shadow-xs';
+                btnTxt.className = 'py-1 rounded-md text-[10px] font-bold transition text-slate-600 hover:text-slate-900';
+                dlLabel.textContent = 'Tải xuống (.DOCX)';
+            } else {
+                btnTxt.className = 'py-1 rounded-md text-[10px] font-bold transition bg-emerald-600 text-white shadow-xs';
+                btnDocx.className = 'py-1 rounded-md text-[10px] font-bold transition text-slate-600 hover:text-slate-900';
+                dlLabel.textContent = 'Tải xuống (.TXT)';
+            }
+        }
+
+        function updateTextStats() {
+            const text = document.getElementById('modal-content').value;
+            const chars = text.length;
+            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            document.getElementById('char-count').textContent = chars.toLocaleString('vi-VN');
+            document.getElementById('word-count').textContent = words.toLocaleString('vi-VN');
+        }
+
+        function copyModalContent() {
+            const text = document.getElementById('modal-content').value;
+            copyToClipboardFallback(text);
+            showToast('Đã copy nội dung trong trình soạn thảo!', 'success');
+        }
+
+        function saveModalFile() {
+            let name = document.getElementById('modal-filename').value.trim();
+            const content = document.getElementById('modal-content').value;
+
+            if (!name) {
+                name = `Tai_lieu_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}`;
+            }
+            name = name.replace(/\.(docx|txt)$/i, '');
+
+            if (editingFileId) {
+                const idx = files.findIndex(f => f.id === editingFileId);
+                if (idx !== -1) {
+                    files[idx] = {
+                        ...files[idx],
+                        name,
+                        type: modalFileType,
+                        content,
+                        updatedAt: Date.now()
+                    };
+                }
+                showToast(`Đã cập nhật "${name}.${modalFileType}"`, 'success');
+            } else {
+                files.unshift({
+                    id: 'file-' + Date.now(),
+                    name,
+                    type: modalFileType,
+                    content,
+                    updatedAt: Date.now()
+                });
+                showToast(`Đã tạo mới "${name}.${modalFileType}"`, 'success');
+            }
+
+            saveFilesToStorage();
+            renderFileList();
+            closeEditorModal();
+        }
+
+        function downloadCurrentModalFile() {
+            let name = document.getElementById('modal-filename').value.trim() || 'Tai_lieu_moi';
+            name = name.replace(/\.(docx|txt)$/i, '');
+            const content = document.getElementById('modal-content').value;
+            exportFileToDevice(name, modalFileType, content);
+        }
+
+        function downloadFileById(id) {
+            const file = files.find(f => f.id === id);
+            if (!file) return;
+            exportFileToDevice(file.name, file.type, file.content);
+        }
+
+        function blobToBase64(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                    const commaIdx = dataUrl.indexOf(',');
+                    resolve(commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : '');
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        function sanitizeFilename(filename) {
+            return filename.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'DocQuick_file';
+        }
+
+        async function saveOrShareBlobOnAndroid(blob, filename) {
+            const Filesystem = window.Capacitor?.Plugins?.Filesystem;
+            const Share = window.Capacitor?.Plugins?.Share;
+
+            if (!Filesystem || !Share) {
+                triggerDownload(blob, filename);
+                return;
+            }
+
+            if (isSharingNativeFile) {
+                showToast('Vui lòng hoàn tất hộp thoại lưu/chia sẻ hiện tại', 'warning');
+                return;
+            }
+
+            isSharingNativeFile = true;
+            try {
+                const safeName = sanitizeFilename(filename);
+                const base64Data = await blobToBase64(blob);
+                const writeRes = await Filesystem.writeFile({
+                    path: 'exports/' + safeName,
+                    data: base64Data,
+                    directory: 'CACHE',
+                    recursive: true
+                });
+
+                await Share.share({
+                    title: safeName,
+                    files: [writeRes.uri],
+                    dialogTitle: 'Lưu hoặc chia sẻ ' + safeName
+                });
+            } finally {
+                isSharingNativeFile = false;
+            }
+        }
+
+        async function exportFileToDevice(name, type, content) {
+            try {
+                let blob;
+                const filename = `${name}.${type}`;
+
+                if (type === 'txt') {
+                    blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                } else if (type === 'docx') {
+                    const { Document, Packer, Paragraph, TextRun } = window.docx;
+                    const lines = content.split(/\r?\n/);
+                    const paragraphs = lines.map(line => new Paragraph({
+                        children: [
+                            new TextRun({
+                                text: line,
+                                font: "Calibri",
+                                size: 24
+                            })
+                        ],
+                        spacing: { after: 120 }
+                    }));
+
+                    const doc = new Document({
+                        sections: [{
+                            properties: {},
+                            children: paragraphs
+                        }]
+                    });
+
+                    blob = await Packer.toBlob(doc);
+                }
+
+                if (!blob) return;
+
+                if (isNativeCapacitor()) {
+                    await saveOrShareBlobOnAndroid(blob, filename);
+                } else {
+                    triggerDownload(blob, filename);
+                    showToast(`Đang tải xuống ${filename}`, 'success');
+                }
+            } catch (err) {
+                const msg = String(err?.message || err || '').toLowerCase();
+                if (msg.includes('cancel')) return;
+                console.error('Lỗi xuất file:', err);
+                showToast('Có lỗi xảy ra khi tạo file xuất!', 'error');
+            }
+        }
+
+        function triggerDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function confirmDeleteFile(id) {
+            const file = files.find(f => f.id === id);
+            if (!file) return;
+            openConfirmModal(
+                'Xóa file này?',
+                `Bạn có chắc muốn xóa "${file.name}.${file.type}" khỏi danh sách không?`,
+                () => {
+                    files = files.filter(f => f.id !== id);
+                    saveFilesToStorage();
+                    renderFileList();
+                    showToast('Đã xóa file', 'info');
+                }
+            );
+        }
+
+        function confirmClearAll() {
+            if (files.length === 0) return;
+            openConfirmModal(
+                'Xóa toàn bộ danh sách?',
+                `Tất cả ${files.length} file hiện tại sẽ bị xóa khỏi ứng dụng.`,
+                () => {
+                    files = [];
+                    saveFilesToStorage();
+                    renderFileList();
+                    showToast('Đã dọn sạch danh sách file', 'info');
+                }
+            );
+        }
+
+        function openConfirmModal(title, desc, onConfirm) {
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-desc').textContent = desc;
+            const actionBtn = document.getElementById('confirm-action-btn');
+            actionBtn.onclick = () => {
+                onConfirm();
+                closeConfirmModal();
+            };
+            modal.classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const styles = {
+                success: 'bg-slate-900 text-white border-emerald-500/40',
+                error: 'bg-red-600 text-white border-red-400',
+                warning: 'bg-amber-600 text-white border-amber-400',
+                info: 'bg-slate-800 text-white border-slate-600'
+            };
+
+            const icons = {
+                success: 'check-circle',
+                error: 'alert-circle',
+                warning: 'alert-triangle',
+                info: 'info'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-lg shadow-lg border text-[11px] font-medium transition-all duration-300 translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type] || 'info'}" class="w-3.5 h-3.5 shrink-0 ${type === 'success' ? 'text-emerald-400' : ''}"></i>
+                <span>${escapeHtml(message)}</span>
+            `;
+
+            container.appendChild(toast);
+            if (window.lucide) lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+        }
+
+        function escapeHtml(str) {
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
