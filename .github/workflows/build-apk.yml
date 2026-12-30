@@ -1,0 +1,70 @@
+name: Build DocQuick APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build offline web assets
+        run: |
+          rm -rf www
+          mkdir -p www/vendor
+          cp src/index.html www/index.html
+          printf '@import "tailwindcss";\n@source "./src/index.html";\n' > tailwind-input.css
+          npx @tailwindcss/cli -i tailwind-input.css -o www/styles.css --minify
+          if [ -f node_modules/mammoth/mammoth.browser.min.js ]; then
+            cp node_modules/mammoth/mammoth.browser.min.js www/vendor/mammoth.browser.min.js
+          else
+            cp node_modules/mammoth/mammoth.browser.js www/vendor/mammoth.browser.min.js
+          fi
+          cp node_modules/docx/build/index.umd.js www/vendor/docx.js
+          cp node_modules/lucide/dist/umd/lucide.min.js www/vendor/lucide.min.js
+
+      - name: Generate and sync Android project
+        run: |
+          rm -rf android
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK file
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk DocQuick.apk
+
+      - name: Upload DocQuick.apk
+        uses: actions/upload-artifact@v7
+        with:
+          path: DocQuick.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
