@@ -1,0 +1,8 @@
+{
+  "appId": "com.docquick.app",
+  "appName": "DocQuick",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
